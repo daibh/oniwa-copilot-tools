@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Cloud with sync arrows -->
+  <path d="M17.5 8.5A5.5 5.5 0 0 0 7 9.5a4 4 0 0 0 0 8h9.5a3.5 3.5 0 0 0 1-6.86" />
+  <polyline points="10 15 12 17 14 15" />
+  <line x1="12" y1="12" x2="12" y2="17" />
+</svg>
