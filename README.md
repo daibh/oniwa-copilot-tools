@@ -50,11 +50,11 @@ description: 'A brief description shown in the UI'
 
 | Method | Description |
 |--------|-------------|
-| **Personal Access Token (PAT)** | Paste your GitLab PAT in settings. Needs `read_api`, `read_repository`, `write_repository` scopes. |
+| **Personal Access Token (PAT)** | Enter your GitLab PAT when prompted during sign-in. Needs `read_api`, `read_repository`, `write_repository` scopes. |
 | **OAuth / SSO (PKCE)** | Opens a browser to the GitLab OAuth page. A loopback server on `127.0.0.1:54321` captures the callback. Works with any SSO provider (Google, LDAP, GitHub, …) configured in your GitLab instance. |
 | **Local Git** | Uses your local `git` installation and its credential manager / SSH keys. No API token is needed for clone/push; a PAT is still required for Merge Request creation via the API. |
 
-All tokens are stored in VS Code **Secret Storage** (OS keychain) — never in plain-text settings.
+For PAT and OAuth Client ID, the extension stores encrypted values in user-scope environment variables on Windows (DPAPI CurrentUser scope), then reads/decrypts them at runtime. Access tokens remain in VS Code Secret Storage.
 
 ---
 
@@ -71,14 +71,13 @@ All tokens are stored in VS Code **Secret Storage** (OS keychain) — never in p
 | `skillsSync.gitlab.skillsBranch` | Branch to read/write from (default: `main`) |
 | `skillsSync.local.basePath` | Workspace-relative parent of the type directories (default: `.github`) |
 | `skillsSync.auth.method` | `pat` \| `oauth` \| `git` |
-| `skillsSync.gitlab.personalAccessToken` | Your PAT (PAT auth) |
-| `skillsSync.gitlab.oauthClientId` | OAuth Application Client ID (OAuth auth) |
 | `skillsSync.gitlab.gitTransport` | `http` or `ssh` (Git auth) |
 | `skillsSync.gitlab.sshPort` | SSH port (default: `22`) |
 | `skillsSync.gitlab.allowInsecure` | Allow self-signed certificates (local dev only) |
 
-3. Click **Sign In to GitLab** (or skip if using Git auth — credentials are picked up automatically).
-4. The GitLab panel populates with all four item type sections.
+3. Click **Sign In to GitLab**.
+4. If using PAT or OAuth and credentials are not yet stored, enter the requested PAT or OAuth Client ID when prompted.
+5. The GitLab panel populates with all four item type sections.
 
 ---
 
@@ -95,6 +94,7 @@ npm run watch   # incremental compile
 ## Security Notes
 
 - OAuth callback server binds to `127.0.0.1` only and shuts down immediately after the token is received.
+- PAT and OAuth Client ID are encrypted per user context before persistence on Windows.
 - Tokens are never logged or written to disk in plain text.
 - All GitLab API calls pass credentials via request headers only — never in query strings.
 - Insecure TLS (`allowInsecure`) is opt-in and intended for local dev instances only.

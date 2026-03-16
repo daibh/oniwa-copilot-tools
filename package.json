@@ -2,12 +2,12 @@
   "name": "oniwa-copilot-tools",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "publisher": "oNiwa",
   "icon": "resources/icons/extension-icon.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/oniwa/oniwa-copilot-tools"
+    "url": "https://github.com/daibh/oniwa-copilot-tools"
   },
   "engines": {
     "vscode": "^1.85.0"
@@ -37,47 +37,35 @@
           "markdownDescription": "%configuration.gitlab.endpoint.description%",
           "order": 1
         },
-        "skillsSync.gitlab.personalAccessToken": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%configuration.gitlab.personalAccessToken.description%",
-          "order": 2
-        },
         "skillsSync.gitlab.groupId": {
           "type": "string",
           "default": "",
           "markdownDescription": "%configuration.gitlab.groupId.description%",
-          "order": 3
+          "order": 2
         },
         "skillsSync.gitlab.commonProjectId": {
           "type": "string",
           "default": "",
           "markdownDescription": "%configuration.gitlab.commonProjectId.description%",
-          "order": 4
+          "order": 3
         },
         "skillsSync.gitlab.skillsBranch": {
           "type": "string",
           "default": "main",
           "markdownDescription": "%configuration.gitlab.skillsBranch.description%",
-          "order": 5
-        },
-        "skillsSync.gitlab.oauthClientId": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%configuration.gitlab.oauthClientId.description%",
-          "order": 6
+          "order": 4
         },
         "skillsSync.gitlab.allowInsecure": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "%configuration.gitlab.allowInsecure.description%",
-          "order": 7
+          "order": 5
         },
         "skillsSync.local.basePath": {
           "type": "string",
           "default": ".github",
           "markdownDescription": "%configuration.local.basePath.description%",
-          "order": 8
+          "order": 6
         },
         "skillsSync.local.skillsPath": {
           "type": "string",
@@ -284,7 +272,7 @@
     "@types/vscode": "^1.85.0",
     "@vscode/test-electron": "^2.3.0",
     "typescript": "^5.3.0",
-    "@vscode/vsce": "^2.22.0"
+    "@vscode/vsce": "^3.7.1"
   },
   "dependencies": {
   }

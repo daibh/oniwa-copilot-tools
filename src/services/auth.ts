@@ -5,6 +5,7 @@ import * as url from 'url';
 import * as crypto from 'crypto';
 import { AuthState } from '../models';
 import { l10n } from '../utils/l10n';
+import { SecureCredentialsService } from './secureCredentials';
 
 // ── PKCE helpers ─────────────────────────────────────────────────────────────
 function generateCodeVerifier(): string {
@@ -56,6 +57,7 @@ export class AuthService {
   private _state: AuthState = { method: 'pat', authenticated: false };
   private _onDidChangeAuth = new vscode.EventEmitter<AuthState>();
   readonly onDidChangeAuth = this._onDidChangeAuth.event;
+  private readonly _secure = new SecureCredentialsService();
 
   constructor(private readonly _context: vscode.ExtensionContext) {}
 
@@ -156,8 +158,7 @@ export class AuthService {
   }
 
   private async _patSignIn(): Promise<void> {
-    const cfg = vscode.workspace.getConfiguration('skillsSync');
-    let pat = cfg.get<string>('gitlab.personalAccessToken', '').trim();
+    let pat = await this._secure.readPat();
 
     if (!pat) {
       const input = await vscode.window.showInputBox({
@@ -171,6 +172,8 @@ export class AuthService {
         return;
       }
       pat = input.trim();
+
+      await this._secure.storePat(pat);
     }
 
     await vscode.window.withProgress(
@@ -202,12 +205,23 @@ export class AuthService {
       return;
     }
 
-    const clientId = cfg.get<string>('gitlab.oauthClientId', '').trim();
+    const clientId = await this._secure.readOauthClientId();
     if (!clientId) {
-      vscode.window.showErrorMessage(
-        'OAuth Client ID is not configured. Please set skillsSync.gitlab.oauthClientId in settings.',
-        'Open Settings'
-      ).then((sel) => { if (sel) { vscode.commands.executeCommand('skillsSync.configure'); } });
+      const input = await vscode.window.showInputBox({
+        title: l10n('command.authenticate.title'),
+        prompt: 'Enter your GitLab OAuth Client ID (Application ID).',
+        placeHolder: 'OAuth Client ID',
+        ignoreFocusOut: true,
+      });
+      if (!input?.trim()) {
+        return;
+      }
+      await this._secure.storeOauthClientId(input.trim());
+      return this._oauthSignIn();
+    }
+
+    const normalizedClientId = clientId.trim();
+    if (!normalizedClientId) {
       return;
     }
 
@@ -221,7 +235,7 @@ export class AuthService {
 
     const authorizeUrl =
       `${endpoint}/oauth/authorize` +
-      `?client_id=${encodeURIComponent(clientId)}` +
+      `?client_id=${encodeURIComponent(normalizedClientId)}` +
       `&redirect_uri=${encodeURIComponent(redirectUri)}` +
       `&response_type=code` +
       `&scope=api+read_api+read_repository+write_repository` +
@@ -243,7 +257,7 @@ export class AuthService {
     let accessToken: string;
     try {
       accessToken = await this._exchangeCodeForToken(
-        endpoint, clientId, result.code, redirectUri, codeVerifier
+        endpoint, normalizedClientId, result.code, redirectUri, codeVerifier
       );
     } catch (err) {
       vscode.window.showErrorMessage(l10n('auth.signIn.failed', String(err)));

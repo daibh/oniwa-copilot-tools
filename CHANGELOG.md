@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.3.0] — 2026-03-17
+
+### Added
+- Secure credential storage service for PAT and OAuth Client ID.
+- Windows DPAPI (CurrentUser scope) encryption for persisted PAT and OAuth Client ID values.
+
+### Changed
+- PAT sign-in now reads credentials from protected storage and prompts user input when missing.
+- OAuth sign-in now reads OAuth Client ID from protected storage and prompts user input when missing.
+- Removed plaintext settings fields for `skillsSync.gitlab.personalAccessToken` and `skillsSync.gitlab.oauthClientId`.
+
+### Security
+- PAT and OAuth Client ID are no longer configured through plain-text settings.
+
 ## [0.2.5] — 2026-03-16
 
 ### Changed
