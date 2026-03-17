@@ -12,8 +12,6 @@ export interface GitLabSkill {
   description?: string;
   /** Where the item lives: in the common project or a project-specific one */
   source: 'common' | 'project';
-  /** GitLab project ID that owns this item */
-  projectId: string;
   /** Branch the item was retrieved from */
   branch: string;
   /** SHA of the latest commit that touched this item */
@@ -46,31 +44,33 @@ export interface SkillFile {
 }
 
 export interface GitLabConfig {
-  endpoint: string;
-  personalAccessToken: string;
-  groupId: string;
-  commonProjectId: string;
+  repositoryEndpoint: string;
   skillsBranch: string;
 }
 
 export interface AuthState {
-  method: 'pat' | 'oauth' | 'git';
   authenticated: boolean;
   username?: string;
-  avatarUrl?: string;
-  token?: string;
 }
 
-/** Shared interface implemented by both the API and Git sync backends. */
+/** A single commit entry returned by getItemCommits(). */
+export interface ItemCommit {
+  sha: string;
+  message: string;
+  date: string;
+  author: string;
+}
+
+/** Shared interface implemented by the Git sync backend. */
 export interface ISyncBackend {
   getAllItems(): Promise<GitLabSkill[]>;
   getItemsByType(type: CopilotItemType): Promise<GitLabSkill[]>;
-  getItemFiles(item: GitLabSkill): Promise<{ files: SkillFile[]; failed: string[] }>;
-  getFileContent(projectId: string, filePath: string): Promise<{ content: string; sha: string }>;
+  getItemFiles(item: GitLabSkill, ref?: string): Promise<{ files: SkillFile[]; failed: string[] }>;
+  getFileContent(filePath: string, ref?: string): Promise<{ content: string; sha: string }>;
   pushItemAsMR(
-    projectId: string,
     itemName: string,
     files: Map<string, string>,
     basePath: string
   ): Promise<{ mrUrl: string }>;
+  getItemCommits(repoPath: string, maxCount?: number): Promise<ItemCommit[]>;
 }

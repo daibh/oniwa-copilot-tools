@@ -10,7 +10,7 @@ import * as cp from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs/promises';
-import { CopilotItemType, GitLabSkill, ISyncBackend, SkillFile } from '../models';
+import { CopilotItemType, GitLabSkill, ISyncBackend, ItemCommit, SkillFile } from '../models';
 
 /** Spawn a git command in `cwd`. Resolves with trimmed stdout, rejects on non-zero exit. */
 function spawnGit(
@@ -67,14 +67,31 @@ function spawnGitWithOutput(
 }
 
 export class GitSyncService implements ISyncBackend {
-  // eslint-disable-next-line @typescript-eslint/no-useless-constructor
-  constructor(_auth?: unknown) {}
   private get _cfg() {
-    return vscode.workspace.getConfiguration('skillsSync');
+    return vscode.workspace.getConfiguration('copilotVaultSync');
   }
 
-  private get _endpoint(): string {
-    return this._cfg.get<string>('gitlab.endpoint', '').replace(/\/$/, '');
+  private get _repositoryEndpoint(): string {
+    return this._cfg.get<string>('gitlab.repositoryEndpoint', '').replace(/\/$/, '').replace(/\.git$/, '');
+  }
+
+  private get _cloneUrl(): string {
+    return `${this._repositoryEndpoint}.git`;
+  }
+
+  private get _mrBaseUrl(): string {
+    const repo = this._repositoryEndpoint;
+    if (repo.startsWith('git@')) {
+      const m = repo.match(/^git@([^:]+):(.+)$/);
+      if (m) { return `https://${m[1]}/${m[2]}`; }
+    }
+    if (repo.startsWith('ssh://')) {
+      try {
+        const u = new URL(repo);
+        return `https://${u.hostname}${u.pathname}`;
+      } catch {}
+    }
+    return repo;
   }
 
   private get _branch(): string {
@@ -82,7 +99,7 @@ export class GitSyncService implements ISyncBackend {
   }
 
   private get _basePath(): string {
-    return this._cfg.get<string>('local.basePath', '.github');
+    return this._cfg.get<string>('local.basePath', '').trim() || '.github';
   }
 
   /** Remote repository path for a given item type (e.g. '.github/skills'). */
@@ -141,31 +158,6 @@ export class GitSyncService implements ISyncBackend {
     return spawnGit([...this._gitConfigArgs, ...args], cwd, this._gitEnv);
   }
 
-  private _cloneUrl(projectPath: string): string {
-    const transport = this._cfg.get<'http' | 'ssh'>('gitlab.gitTransport', 'http');
-    if (transport === 'ssh') {
-      try {
-        const u = new URL(this._endpoint);
-        const sshPort = this._cfg.get<number>('gitlab.sshPort', 22);
-        const portPart = sshPort !== 22 ? `:${sshPort}` : '';
-        return `ssh://git@${u.hostname}${portPart}/${projectPath}.git`;
-      } catch {
-        // fall through to HTTP
-      }
-    }
-    // HTTP: plain URL — git handles auth via the OS credential manager
-    return `${this._endpoint}/${projectPath}.git`;
-  }
-
-  private _resolveProjectId(id: string): string {
-    if (!id) { return id; }
-    if (/^\d+$/.test(id) || id.includes('/')) { return id; }
-    const groupId = this._cfg
-      .get<string>('gitlab.groupId', '')
-      .replace(/\/$/, '');
-    return groupId ? `${groupId}/${id}` : id;
-  }
-
   // ─── Verification ────────────────────────────────────────────────────────
 
   /**
@@ -190,22 +182,8 @@ export class GitSyncService implements ISyncBackend {
    * Returns ok=true if the repo is reachable without any explicit credentials.
    */
   async probeSystemCredentials(): Promise<{ ok: boolean; username?: string }> {
-    const commonProjectId = this._cfg.get<string>('gitlab.commonProjectId', '').trim();
-    if (!this._endpoint || !commonProjectId) { return { ok: false }; }
-    const transport = this._cfg.get<'http' | 'ssh'>('gitlab.gitTransport', 'http');
-    let probeUrl: string;
-    if (transport === 'ssh') {
-      // For SSH probe, build the URL without any embedded creds (SSH key handles auth)
-      try {
-        const u = new URL(this._endpoint);
-        const sshPort = this._cfg.get<number>('gitlab.sshPort', 22);
-        const portPart = sshPort !== 22 ? `:${sshPort}` : '';
-        probeUrl = `ssh://git@${u.hostname}${portPart}/${this._resolveProjectId(commonProjectId)}.git`;
-      } catch { return { ok: false }; }
-    } else {
-      // HTTP probe: plain URL (no credentials embedded)
-      probeUrl = `${this._endpoint}/${this._resolveProjectId(commonProjectId)}.git`;
-    }
+    if (!this._repositoryEndpoint) { return { ok: false }; }
+    const probeUrl = this._cloneUrl;
     try {
       await this._git(['ls-remote', '--heads', probeUrl, this._branch], os.tmpdir());
     } catch {
@@ -229,18 +207,15 @@ export class GitSyncService implements ISyncBackend {
     }
 
     // 2. Endpoint + project configured?
-    const commonProjectId = this._cfg
-      .get<string>('gitlab.commonProjectId', '')
-      .trim();
-    if (!this._endpoint || !commonProjectId) {
+    if (!this._repositoryEndpoint) {
       return {
         ok: false,
-        error: 'GitLab endpoint or common project ID is not configured.',
+        error: 'GitLab repository endpoint is not configured.',
       };
     }
 
-    // 3. Repo reachable via git (uses _cloneUrl which embeds credentials if set)?
-    const url = this._cloneUrl(this._resolveProjectId(commonProjectId));
+    // 3. Repo reachable via git?
+    const url = this._cloneUrl;
     try {
       await this._git(
         ['ls-remote', '--heads', url, this._branch],
@@ -264,15 +239,11 @@ export class GitSyncService implements ISyncBackend {
 
   /** List items of a single type from the configured common project via sparse clone. */
   async getItemsByType(type: CopilotItemType): Promise<GitLabSkill[]> {
-    const commonProjectId = this._cfg
-      .get<string>('gitlab.commonProjectId', '')
-      .trim();
-    if (!commonProjectId) { return []; }
-    const resolved = this._resolveProjectId(commonProjectId);
-    const url = this._cloneUrl(resolved);
+    if (!this._repositoryEndpoint) { return []; }
+    const url = this._cloneUrl;
     const tmpDir = await this._sparseClone(url, [this._typeBasePath(type)]);
     try {
-      return await this._listItemsInClone(tmpDir, resolved, 'common', type);
+      return await this._listItemsInClone(tmpDir, type);
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     }
@@ -280,19 +251,15 @@ export class GitSyncService implements ISyncBackend {
 
   /** List all items (all 4 types) from the configured common project via a single sparse clone. */
   async getAllItems(): Promise<GitLabSkill[]> {
-    const commonProjectId = this._cfg
-      .get<string>('gitlab.commonProjectId', '')
-      .trim();
-    if (!commonProjectId) { return []; }
-    const resolved = this._resolveProjectId(commonProjectId);
+    if (!this._repositoryEndpoint) { return []; }
+    const url = this._cloneUrl;
     const types: CopilotItemType[] = ['skill', 'hook', 'agent', 'instruction'];
-    const url = this._cloneUrl(resolved);
     const typePaths = types.map((t) => this._typeBasePath(t));
     const tmpDir = await this._sparseClone(url, typePaths);
     try {
       const all: GitLabSkill[] = [];
       for (const type of types) {
-        all.push(...(await this._listItemsInClone(tmpDir, resolved, 'common', type)));
+        all.push(...(await this._listItemsInClone(tmpDir, type)));
       }
       return all;
     } finally {
@@ -306,8 +273,6 @@ export class GitSyncService implements ISyncBackend {
    */
   private async _listItemsInClone(
     tmpDir: string,
-    projectPath: string,
-    source: 'common' | 'project',
     type: CopilotItemType
   ): Promise<GitLabSkill[]> {
     const typeBase = this._typeBasePath(type);
@@ -331,8 +296,7 @@ export class GitSyncService implements ISyncBackend {
           type,
           name: fileName.slice(0, -ext.length),
           repoPath: `${typeBase}/${fileName}`,  // repoPath = the file itself
-          source,
-          projectId: projectPath,
+          source: 'common',
           branch: this._branch,
         };
         try {
@@ -357,8 +321,7 @@ export class GitSyncService implements ISyncBackend {
         type,
         name,
         repoPath: `${typeBase}/${name}`,
-        source,
-        projectId: projectPath,
+        source: 'common',
         branch: this._branch,
       };
       try {
@@ -373,17 +336,21 @@ export class GitSyncService implements ISyncBackend {
     return items;
   }
 
-  /** Fetch all files for an item (handles both dir and flat-file types). */
+  /** Fetch all files for an item (handles both dir and flat-file types).
+   * If `ref` is provided (a commit SHA), the files are read at that specific commit.
+   */
   async getItemFiles(
-    skill: GitLabSkill
+    skill: GitLabSkill,
+    ref?: string
   ): Promise<{ files: SkillFile[]; failed: string[] }> {
-    const url = this._cloneUrl(skill.projectId);
+    const url = this._cloneUrl;
+    const cloneDepth = ref ? '100' : '1';
 
     if (this._isFlat(skill.type)) {
-      // repoPath is a file — sparse-clone its parent directory, then read the file
       const parentDir = skill.repoPath.split('/').slice(0, -1).join('/');
-      const tmpDir = await this._sparseClone(url, [parentDir]);
+      const tmpDir = await this._sparseClone(url, [parentDir], cloneDepth);
       try {
+        if (ref) { await this._git(['checkout', '--detach', ref], tmpDir); }
         const absPath = path.join(tmpDir, ...skill.repoPath.split('/'));
         const buf = await fs.readFile(absPath);
         return {
@@ -397,9 +364,9 @@ export class GitSyncService implements ISyncBackend {
       }
     }
 
-    // Directory item: sparse-clone the item sub-directory, collect all files
-    const tmpDir = await this._sparseClone(url, [skill.repoPath]);
+    const tmpDir = await this._sparseClone(url, [skill.repoPath], cloneDepth);
     try {
+      if (ref) { await this._git(['checkout', '--detach', ref], tmpDir); }
       const skillDir = path.join(tmpDir, ...skill.repoPath.split('/'));
       const files: SkillFile[] = [];
       const failed: string[] = [];
@@ -410,19 +377,59 @@ export class GitSyncService implements ISyncBackend {
     }
   }
 
-  /** Get a single file's content via sparse clone (used for skill preview). */
+  /** Get a single file's content via sparse clone (used for skill preview / diff). */
   async getFileContent(
-    projectId: string,
-    filePath: string
+    filePath: string,
+    ref?: string
   ): Promise<{ content: string; sha: string }> {
-    const url = this._cloneUrl(this._resolveProjectId(projectId));
-    // Cone mode requires directory paths; use the parent directory of the file.
+    const url = this._cloneUrl;
     const parentDir = filePath.split('/').slice(0, -1).join('/');
-    const tmpDir = await this._sparseClone(url, [parentDir]);
+    const cloneDepth = ref ? '100' : '1';
+    const tmpDir = await this._sparseClone(url, [parentDir], cloneDepth);
     try {
+      if (ref) { await this._git(['checkout', '--detach', ref], tmpDir); }
       const absPath = path.join(tmpDir, ...filePath.split('/'));
       const content = await fs.readFile(absPath, 'utf-8');
-      return { content, sha: '' };
+      return { content, sha: ref ?? '' };
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /**
+   * List recent commits that touched the given item repo path.
+   * Uses git log with `--follow` so renames are tracked.
+   */
+  async getItemCommits(
+    repoPath: string,
+    maxCount = 20
+  ): Promise<ItemCommit[]> {
+    const url = this._cloneUrl;
+    // For flat-file items (agent/instruction), repoPath IS the file itself
+    // (e.g. '.github/agents/foo.agent.md'). sparse-checkout cone mode requires
+    // directories — use the parent directory for the initial checkout.
+    const lastSegment = repoPath.split('/').pop() ?? '';
+    const sparsePath = lastSegment.includes('.')
+      ? repoPath.split('/').slice(0, -1).join('/')
+      : repoPath;
+    const tmpDir = await this._sparseClone(url, [sparsePath], '50');
+    try {
+      const logOutput = await spawnGit(
+        ['log', `--max-count=${maxCount}`, '--format=%H\x1f%s\x1f%ad\x1f%an', '--date=short', '--', repoPath],
+        tmpDir
+      );
+      return logOutput
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => {
+          const [sha, message, date, author] = line.split('\x1f');
+          return {
+            sha:     sha?.trim()     ?? '',
+            message: message?.trim() ?? '',
+            date:    date?.trim()    ?? '',
+            author:  author?.trim()  ?? '',
+          };
+        });
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     }
@@ -435,13 +442,11 @@ export class GitSyncService implements ISyncBackend {
    * No API token is used — the user's local git credentials handle auth.
    */
   async pushItemAsMR(
-    projectId: string,
     itemName: string,
     files: Map<string, string>,
     basePath: string
   ): Promise<{ mrUrl: string }> {
-    const resolved = this._resolveProjectId(projectId);
-    const url = this._cloneUrl(resolved);
+    const url = this._cloneUrl;
     const sourceBranch = `item-sync/${itemName}-${Date.now()}`;
     const tmpDir = await this._makeTempDir();
     try {
@@ -499,7 +504,7 @@ export class GitSyncService implements ISyncBackend {
 
       // GitLab prints a line like:  remote: https://gitlab.example.com/group/project/-/merge_requests/42
       const mrUrl = this._parseMrUrlFromOutput(pushOutput)
-        ?? `${this._endpoint}/${resolved}/-/merge_requests`;
+        ?? `${this._mrBaseUrl}/-/merge_requests`;
 
       return { mrUrl };
     } finally {
@@ -532,11 +537,11 @@ export class GitSyncService implements ISyncBackend {
    * Uses cone mode: `paths` are directory paths; all contents are included.
    * Caller must delete the returned directory when done.
    */
-  private async _sparseClone(url: string, paths: string[]): Promise<string> {
+  private async _sparseClone(url: string, paths: string[], depth = '1'): Promise<string> {
     const tmpDir = await this._makeTempDir();
     try {
       await this._git(
-        ['clone', '--depth', '1', '--filter=blob:none', '--sparse', url, '.'],
+        ['clone', '--depth', depth, '--filter=blob:none', '--sparse', url, '.'],
         tmpDir
       );
       await this._git(

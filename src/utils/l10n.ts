@@ -48,6 +48,28 @@ const MESSAGES: Record<string, string> = {
   // Status
   'status.connected':             'Connected to GitLab as {0}',
   'status.disconnected':          'Not connected to GitLab — click to sign in',
+  // Git auth errors
+  'auth.git.notInstalled':        'git is not installed or not found in PATH.',
+  'auth.git.credentialsFailed':   'Cannot reach the GitLab repository with the current git credentials. Ensure your git credentials (SSH key, credential manager, or .netrc) are configured, then try signing in again.',
+  // OAuth
+  'auth.oauth.cancelled':         'OAuth sign-in was cancelled or timed out.',
+  // Local delete failure
+  'local.delete.failed':          "Failed to delete item '{0}': {1}",
+  // Preview failure
+  'remote.preview.failed':        "Failed to load preview for '{0}': {1}",
+  // Compare diff
+  'remote.compare.selectFirst':   'Select an item in the Local panel to compare it with the remote version.',
+  'remote.compare.failed':        "Failed to compare '{0}': {1}",
+  // Location / scope picker (fetch)
+  'remote.fetch.chooseScope':     "Fetch '{0}' to\u2026",
+  'remote.fetch.scopeLocal':      '$(folder) Local \u2014 Workspace',
+  'remote.fetch.scopeGlobal':     '$(home) Global \u2014 User Profile',
+  // Version selection
+  'remote.version.pickLatest':    '$(cloud-download) Latest',
+  'remote.version.selectTitle':   "Select version of '{0}'",
+  'remote.version.failed':        "Failed to load versions for '{0}': {1}",
+  // No workspace
+  'config.noWorkspace':           'No workspace folder is open.',
 };
 
 export function l10n(key: string, ...args: (string | number | boolean)[]): string {

@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs/promises';
 import { CopilotItemType, LocalSkill, SkillFile } from '../models';
@@ -44,8 +45,8 @@ export class LocalSkillsService {
   /** Base directory that contains the skills / hooks / agents / instructions sub-dirs. */
   private get _basePath(): string {
     return vscode.workspace
-      .getConfiguration('skillsSync')
-      .get<string>('local.basePath', '.github');
+      .getConfiguration('copilotVaultSync')
+      .get<string>('local.basePath', '').trim() || '.github';
   }
 
   private get _workspaceRoot(): string | undefined {
@@ -60,7 +61,26 @@ export class LocalSkillsService {
   /** Absolute path for an item type directory, or undefined if no workspace is open. */
   typeDirPath(type: CopilotItemType): string | undefined {
     const root = this._workspaceRoot;
-    return root ? path.join(root, this._typeDirRel(type)) : undefined;
+    if (!root) { return undefined; }
+    return path.join(root, this._typeDirRel(type));
+  }
+
+  /** Absolute path of the global base directory (~/.github by default). */
+  getGlobalBasePath(): string {
+    const cfg = vscode.workspace.getConfiguration('copilotVaultSync');
+    const override = cfg.get<string>('global.basePath', '').trim();
+    if (override) {
+      return path.isAbsolute(override) ? override : path.join(os.homedir(), override);
+    }
+    return path.join(os.homedir(), '.github');
+  }
+
+  /** Absolute path for an item type in the given scope (local workspace or global user profile). */
+  typeDirPathForScope(type: CopilotItemType, scope: 'local' | 'global'): string | undefined {
+    if (scope === 'global') {
+      return path.join(this.getGlobalBasePath(), typeDirName(type));
+    }
+    return this.typeDirPath(type);
   }
 
   /**
@@ -83,6 +103,16 @@ export class LocalSkillsService {
     const typeDir = this.typeDirPath(type);
     if (!typeDir) { return []; }
 
+    if (itemStyle(type) === 'file') {
+      return this._listFlatItems(type, typeDir);
+    }
+    return this._listDirItems(type, typeDir);
+  }
+
+  /** List items for a type in the given scope (local workspace or global profile). */
+  async listItemsByTypeForScope(type: CopilotItemType, scope: 'local' | 'global'): Promise<LocalSkill[]> {
+    const typeDir = this.typeDirPathForScope(type, scope);
+    if (!typeDir) { return []; }
     if (itemStyle(type) === 'file') {
       return this._listFlatItems(type, typeDir);
     }
@@ -193,14 +223,17 @@ export class LocalSkillsService {
 
   /**
    * Write all files of a remote item into the local workspace.
-   *
-   * For flat file items (agents, instructions), the SkillFile is written
-   * directly into the type directory.
-   * For directory items (skills, hooks), files are written into a sub-directory
-   * named after the item.
+   * `overrideDir` — if supplied, the item is written here instead of the
+   * configured type directory. For flat items it is the parent directory;
+   * for dir items it is the directory that will contain the `<itemName>/` folder.
    */
-  async writeItemFiles(type: CopilotItemType, itemName: string, files: SkillFile[]): Promise<void> {
-    const typeDir = this.typeDirPath(type);
+  async writeItemFiles(
+    type: CopilotItemType,
+    itemName: string,
+    files: SkillFile[],
+    overrideDir?: string
+  ): Promise<void> {
+    const typeDir = overrideDir ?? this.typeDirPath(type);
     if (!typeDir) { throw new Error('No workspace folder open'); }
 
     if (itemStyle(type) === 'file') {

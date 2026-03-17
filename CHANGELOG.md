@@ -6,6 +6,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.4.0] — 2026-03-18
+
+### Added
+- **Version picker in fetch flow** — when fetching a remote item, users are now shown a list of up to 30 recent commits and can choose a specific version (or Latest/HEAD). Version selection is integrated into the single fetch action; there is no separate button.
+- **Local panel scope** — the Local panel now shows two root nodes: **Current Workspace** (`.github/` relative to the workspace) and **User Profile** (`~/.github` by default, configurable via `copilotVaultSync.global.basePath`). Fetch asks which scope to write into.
+- `copilotVaultSync.global.basePath` setting for the User Profile scope base directory.
+
+### Changed
+- **Extension prefix renamed** from `skillsSync` to `copilotVaultSync` — all setting keys, command IDs, and view IDs now use the `copilotVaultSync.*` prefix.
+- **Single `repositoryEndpoint` setting** replaces the three previous GitLab settings (`gitlab.endpoint`, `gitlab.groupId`, `gitlab.commonProjectId`). Set to the full repository URL, e.g. `https://gitlab.example.com/group/project` or `git@gitlab.example.com:group/project`.
+- **Git transport auto-detected** from `repositoryEndpoint` URL format (SSH if it starts with `git@` or `ssh://`, HTTPS otherwise). `gitlab.gitTransport` and `gitlab.sshPort` settings removed.
+- `copilotVaultSync.auth.method` setting removed — the extension is now **git-only**. All auth is handled transparently by the local `git` credential manager or SSH keys.
+- `GitSyncService` constructor takes no arguments; `GitLabApiService` and `SecureCredentialsService` files removed entirely.
+- `GitLabSkill.projectId` field removed — no longer needed with a single configured repository.
+- `ISyncBackend.getFileContent`, `pushItemAsMR`, and `getItemCommits` signatures simplified (no `projectId` argument).
+- Local panel toolbar restricted to **Refresh** only; Sign In / Sign Out / Open Settings buttons are shown on the Remote panel only.
+- Local panel tree is three levels deep: Scope root → Type group → Item.
+
+### Removed
+- `skillsSync.gitlab.endpoint`, `skillsSync.gitlab.groupId`, `skillsSync.gitlab.commonProjectId` settings.
+- `skillsSync.gitlab.gitTransport`, `skillsSync.gitlab.sshPort` settings.
+- `skillsSync.auth.method` setting (always git).
+- `SECRET_KEY` / `skillsSync.gitlab.token` VS Code secret storage — auth state is no longer persisted between sessions; the extension re-probes `git` on each activation. No secrets are written to VS Code's secret store.
+- `src/services/gitlabApi.ts` — REST API backend (no longer used).
+- `src/services/secureCredentials.ts` — DPAPI credential storage (no longer used).
+- `src/providers/syncLocationsProvider.ts` — removed alongside the Sync Locations panel.
+- Separate "Sync Locations" panel in the activity bar.
+
+### Fixed
+- `getItemCommits` crash when loading version history for flat-file items (agents, instructions). The sparse-checkout cone mode now uses the parent directory; `git log -- <file>` still filters to the exact file.
+- **Current Workspace panel showing no items** — `typeDirPathForScope` for the `local` scope was returning a bare directory name (e.g. `"agents"`) instead of the full absolute path. Now delegates to `typeDirPath()` which correctly joins workspace root + base path + type dir.
+- **Empty `copilotVaultSync.local.basePath` causing git errors** — when the setting is left blank, all code paths now fall back to `.github`. The `package.json` default remains `""` so the setting is not auto-written into user settings on install.
+
+---
+
 ## [0.3.0] — 2026-03-17
 
 ### Added

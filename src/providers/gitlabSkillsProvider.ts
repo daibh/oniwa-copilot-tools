@@ -36,7 +36,7 @@ export class GitLabSkillItem extends vscode.TreeItem {
     this.contextValue = 'remoteItem';
     this.iconPath = new vscode.ThemeIcon(
       skill.source === 'common' ? TYPE_ICONS[skill.type] : 'package',
-      new vscode.ThemeColor('skillsSync.remoteSkillIcon')
+      new vscode.ThemeColor('copilotVaultSync.remoteSkillIcon')
     );
   }
 }

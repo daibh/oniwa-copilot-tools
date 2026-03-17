@@ -2,36 +2,54 @@ import * as vscode from 'vscode';
 
 /**
  * Renders a SKILL.md file as a styled HTML preview in a WebviewPanel.
- * Uses a simple built-in markdown renderer approach.
+ * Delegates markdown conversion to VS Code's built-in markdown.api.render
+ * command so that syntax highlighting and CommonMark compliance are handled
+ * by the platform rather than a fragile custom regex pipeline.
  */
 export class SkillPreviewPanel {
   private static _panel: vscode.WebviewPanel | undefined;
 
-  static show(
+  static async show(
     context: vscode.ExtensionContext,
     skillName: string,
     markdownContent: string
-  ): void {
+  ): Promise<void> {
     const column = vscode.window.activeTextEditor
       ? vscode.ViewColumn.Beside
       : vscode.ViewColumn.One;
 
+    // Strip YAML front-matter before handing off to the markdown renderer
+    const stripped = markdownContent.replace(/^---[\s\S]*?---\n/, '');
+
+    // Use VS Code's built-in markdown renderer for accurate, safe HTML
+    let bodyHtml: string;
+    try {
+      bodyHtml =
+        (await vscode.commands.executeCommand<string>('markdown.api.render', stripped)) ?? '';
+    } catch {
+      // Fallback: safely escape and show raw content if the markdown extension is unavailable
+      const safe = stripped
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      bodyHtml = `<pre>${safe}</pre>`;
+    }
+
+    const html = SkillPreviewPanel._wrapHtml(skillName, bodyHtml);
+
     if (SkillPreviewPanel._panel) {
       SkillPreviewPanel._panel.reveal(column);
       SkillPreviewPanel._panel.title = `Preview: ${skillName}`;
-      SkillPreviewPanel._panel.webview.html = SkillPreviewPanel._getHtml(
-        markdownContent,
-        skillName
-      );
+      SkillPreviewPanel._panel.webview.html = html;
       return;
     }
 
     const panel = vscode.window.createWebviewPanel(
-      'skillsSync.skillPreview',
+      'copilotVaultSync.skillPreview',
       `Preview: ${skillName}`,
       column,
       {
-        enableScripts: true,
+        enableScripts: false,
         retainContextWhenHidden: true,
         localResourceRoots: [
           vscode.Uri.joinPath(context.extensionUri, 'media'),
@@ -39,7 +57,7 @@ export class SkillPreviewPanel {
       }
     );
 
-    panel.webview.html = SkillPreviewPanel._getHtml(markdownContent, skillName);
+    panel.webview.html = html;
 
     panel.onDidDispose(() => {
       SkillPreviewPanel._panel = undefined;
@@ -48,36 +66,7 @@ export class SkillPreviewPanel {
     SkillPreviewPanel._panel = panel;
   }
 
-  private static _getHtml(markdown: string, skillName: string): string {
-    // Simple Markdown-to-HTML conversion for display purposes
-    const safe = markdown
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-
-    const html = safe
-      // Strip YAML front-matter
-      .replace(/^---[\s\S]*?---\n/, '')
-      // H1–H3
-      .replace(/^### (.+)$/gm, '<h3>$1</h3>')
-      .replace(/^## (.+)$/gm, '<h2>$1</h2>')
-      .replace(/^# (.+)$/gm, '<h1>$1</h1>')
-      // Bold / Italic
-      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-      .replace(/\*(.+?)\*/g, '<em>$1</em>')
-      // Inline code
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      // Code blocks
-      .replace(/```[\w]*\n([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
-      // Unordered lists
-      .replace(/^[-*] (.+)$/gm, '<li>$1</li>')
-      .replace(/(<li>[\s\S]*?<\/li>)/g, '<ul>$1</ul>')
-      // Line breaks to paragraphs
-      .replace(/\n\n/g, '</p><p>')
-      .replace(/^(.+)$/gm, (line) =>
-        line.startsWith('<') ? line : `<p>${line}</p>`
-      );
-
+  private static _wrapHtml(skillName: string, bodyHtml: string): string {
     return /* html */ `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -168,7 +157,7 @@ export class SkillPreviewPanel {
     </div>
   </div>
   <div class="content">
-    ${html}
+    ${bodyHtml}
   </div>
 </body>
 </html>`;

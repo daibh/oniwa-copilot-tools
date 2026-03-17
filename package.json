@@ -2,7 +2,7 @@
   "name": "oniwa-copilot-tools",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "oNiwa",
   "icon": "resources/icons/extension-icon.png",
   "repository": {
@@ -10,7 +10,7 @@
     "url": "https://github.com/daibh/oniwa-copilot-tools"
   },
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.111.0"
   },
   "categories": [
     "Other"
@@ -31,177 +31,130 @@
     "configuration": {
       "title": "%configuration.title%",
       "properties": {
-        "skillsSync.gitlab.endpoint": {
+        "copilotVaultSync.gitlab.repositoryEndpoint": {
           "type": "string",
           "default": "",
-          "markdownDescription": "%configuration.gitlab.endpoint.description%",
+          "markdownDescription": "%configuration.gitlab.repositoryEndpoint.description%",
           "order": 1
         },
-        "skillsSync.gitlab.groupId": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%configuration.gitlab.groupId.description%",
-          "order": 2
-        },
-        "skillsSync.gitlab.commonProjectId": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%configuration.gitlab.commonProjectId.description%",
-          "order": 3
-        },
-        "skillsSync.gitlab.skillsBranch": {
+        "copilotVaultSync.gitlab.skillsBranch": {
           "type": "string",
           "default": "main",
           "markdownDescription": "%configuration.gitlab.skillsBranch.description%",
           "order": 4
         },
-        "skillsSync.gitlab.allowInsecure": {
+        "copilotVaultSync.gitlab.allowInsecure": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "%configuration.gitlab.allowInsecure.description%",
           "order": 5
         },
-        "skillsSync.local.basePath": {
+        "copilotVaultSync.local.basePath": {
           "type": "string",
-          "default": ".github",
+          "default": "",
           "markdownDescription": "%configuration.local.basePath.description%",
           "order": 6
         },
-        "skillsSync.local.skillsPath": {
+        "copilotVaultSync.global.basePath": {
           "type": "string",
-          "default": ".github/skills",
-          "markdownDescription": "%configuration.local.skillsPath.description%",
-          "deprecationMessage": "Replaced by skillsSync.local.basePath. The base path is now derived automatically per item type.",
-          "order": 9
-        },
-        "skillsSync.auth.method": {
-          "type": "string",
-          "enum": [
-            "pat",
-            "oauth",
-            "git"
-          ],
-          "enumDescriptions": [
-            "%configuration.auth.method.pat%",
-            "%configuration.auth.method.oauth%",
-            "%configuration.auth.method.git%"
-          ],
-          "default": "pat",
-          "markdownDescription": "%configuration.auth.method.description%",
+          "default": "",
+          "markdownDescription": "%configuration.global.basePath.description%",
           "order": 7
-        },
-        "skillsSync.gitlab.gitTransport": {
-          "type": "string",
-          "enum": ["http", "ssh"],
-          "enumDescriptions": [
-            "%configuration.gitlab.gitTransport.http%",
-            "%configuration.gitlab.gitTransport.ssh%"
-          ],
-          "default": "http",
-          "markdownDescription": "%configuration.gitlab.gitTransport.description%",
-          "order": 9
-        },
-        "skillsSync.gitlab.sshPort": {
-          "type": "number",
-          "default": 22,
-          "markdownDescription": "%configuration.gitlab.sshPort.description%",
-          "order": 10
         }
       }
     },
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "skillsSync",
+          "id": "copilotVaultSync",
           "title": "%viewsContainer.title%",
           "icon": "resources/icons/activity-bar.svg"
         }
       ]
     },
     "views": {
-      "skillsSync": [
+      "copilotVaultSync": [
         {
-          "id": "skillsSync.gitlabSkills",
+          "id": "copilotVaultSync.gitlabSkills",
           "name": "%view.gitlabSkills.name%",
           "contextualTitle": "%view.gitlabSkills.contextualTitle%"
         },
         {
-          "id": "skillsSync.localSkills",
+          "id": "copilotVaultSync.localSkills",
           "name": "%view.localSkills.name%",
-          "contextualTitle": "%view.localSkills.contextualTitle%",
-          "initialSize": 65
+          "contextualTitle": "%view.localSkills.contextualTitle%"
         }
       ]
     },
     "viewsWelcome": [
       {
-        "view": "skillsSync.gitlabSkills",
+        "view": "copilotVaultSync.gitlabSkills",
         "contents": "%viewsWelcome.gitlabSkills.notConfigured%",
-        "when": "!skillsSync.configured"
+        "when": "!copilotVaultSync.configured"
       },
       {
-        "view": "skillsSync.gitlabSkills",
+        "view": "copilotVaultSync.gitlabSkills",
         "contents": "%viewsWelcome.gitlabSkills.notAuthenticated%",
-        "when": "skillsSync.configured && !skillsSync.authenticated"
+        "when": "copilotVaultSync.configured && !copilotVaultSync.authenticated"
       },
       {
-        "view": "skillsSync.localSkills",
+        "view": "copilotVaultSync.localSkills",
         "contents": "%viewsWelcome.localSkills.noWorkspace%",
         "when": "!workspaceFolder"
       }
     ],
     "commands": [
       {
-        "command": "skillsSync.configure",
+        "command": "copilotVaultSync.configure",
         "title": "%command.configure.title%",
         "category": "%command.category%",
         "icon": "$(settings-gear)"
       },
       {
-        "command": "skillsSync.authenticate",
+        "command": "copilotVaultSync.authenticate",
         "title": "%command.authenticate.title%",
         "category": "%command.category%",
         "icon": "$(account)"
       },
       {
-        "command": "skillsSync.signOut",
+        "command": "copilotVaultSync.signOut",
         "title": "%command.signOut.title%",
         "category": "%command.category%",
         "icon": "$(sign-out)"
       },
       {
-        "command": "skillsSync.refresh",
+        "command": "copilotVaultSync.refresh",
         "title": "%command.refresh.title%",
         "category": "%command.category%",
         "icon": "$(refresh)"
       },
       {
-        "command": "_skillsSync.fetchItem#sideBar",
+        "command": "_copilotVaultSync.fetchItem#sideBar",
         "title": "%command.fetchSkill.title%",
         "icon": "$(cloud-download)"
       },
       {
-        "command": "_skillsSync.pushItem#sideBar",
+        "command": "_copilotVaultSync.pushItem#sideBar",
         "title": "%command.pushSkill.title%",
         "icon": "$(cloud-upload)"
       },
       {
-        "command": "_skillsSync.openItem#sideBar",
+        "command": "_copilotVaultSync.openItem#sideBar",
         "title": "%command.openSkill.title%",
         "icon": "$(go-to-file)"
       },
       {
-        "command": "_skillsSync.deleteLocalItem#sideBar",
+        "command": "_copilotVaultSync.deleteLocalItem#sideBar",
         "title": "%command.deleteLocalSkill.title%",
         "icon": "$(trash)"
       },
       {
-        "command": "_skillsSync.previewItem#sideBar",
+        "command": "_copilotVaultSync.previewItem#sideBar",
         "title": "%command.previewSkill.title%",
         "icon": "$(preview)"
       },
       {
-        "command": "skillsSync.compareDiff",
+        "command": "copilotVaultSync.compareDiff",
         "title": "%command.compareDiff.title%",
         "category": "%command.category%",
         "icon": "$(diff)"
@@ -210,52 +163,64 @@
     "menus": {
       "view/title": [
         {
-          "command": "skillsSync.configure",
-          "when": "view == skillsSync.gitlabSkills || view == skillsSync.localSkills",
+          "command": "copilotVaultSync.configure",
+          "when": "view == copilotVaultSync.gitlabSkills",
           "group": "navigation@3"
         },
         {
-          "command": "skillsSync.authenticate",
-          "when": "(view == skillsSync.gitlabSkills || view == skillsSync.localSkills) && !skillsSync.authenticated",
+          "command": "copilotVaultSync.authenticate",
+          "when": "view == copilotVaultSync.gitlabSkills && !copilotVaultSync.authenticated",
           "group": "navigation@2"
         },
         {
-          "command": "skillsSync.signOut",
-          "when": "(view == skillsSync.gitlabSkills || view == skillsSync.localSkills) && skillsSync.authenticated",
+          "command": "copilotVaultSync.signOut",
+          "when": "view == copilotVaultSync.gitlabSkills && copilotVaultSync.authenticated",
           "group": "navigation@2"
         },
         {
-          "command": "skillsSync.refresh",
-          "when": "view == skillsSync.gitlabSkills || view == skillsSync.localSkills",
+          "command": "copilotVaultSync.refresh",
+          "when": "view == copilotVaultSync.gitlabSkills || view == copilotVaultSync.localSkills",
           "group": "navigation@1"
         }
       ],
       "view/item/context": [
         {
-          "command": "_skillsSync.fetchItem#sideBar",
-          "when": "view == skillsSync.gitlabSkills && viewItem == remoteItem",
+          "command": "_copilotVaultSync.fetchItem#sideBar",
+          "when": "view == copilotVaultSync.gitlabSkills && viewItem == remoteItem",
           "group": "inline@1"
         },
         {
-          "command": "_skillsSync.previewItem#sideBar",
-          "when": "view == skillsSync.gitlabSkills && viewItem == remoteItem",
+          "command": "_copilotVaultSync.previewItem#sideBar",
+          "when": "view == copilotVaultSync.gitlabSkills && viewItem == remoteItem",
           "group": "inline@2"
         },
         {
-          "command": "_skillsSync.pushItem#sideBar",
-          "when": "view == skillsSync.localSkills && viewItem =~ /localItem/",
+          "command": "_copilotVaultSync.pushItem#sideBar",
+          "when": "view == copilotVaultSync.localSkills && viewItem =~ /localItem/",
           "group": "inline@1"
         },
         {
-          "command": "_skillsSync.openItem#sideBar",
-          "when": "view == skillsSync.localSkills && viewItem =~ /localItem/",
+          "command": "_copilotVaultSync.openItem#sideBar",
+          "when": "view == copilotVaultSync.localSkills && viewItem =~ /localItem/",
           "group": "inline@2"
         },
         {
-          "command": "_skillsSync.deleteLocalItem#sideBar",
-          "when": "view == skillsSync.localSkills && viewItem =~ /localItem/",
+          "command": "_copilotVaultSync.deleteLocalItem#sideBar",
+          "when": "view == copilotVaultSync.localSkills && viewItem =~ /localItem/",
           "group": "inline@3"
+        },
+        {
+          "command": "copilotVaultSync.compareDiff",
+          "when": "view == copilotVaultSync.localSkills && viewItem =~ /localItem/",
+          "group": "inline@4"
         }
+      ],
+      "commandPalette": [
+        { "command": "_copilotVaultSync.fetchItem#sideBar",       "when": "false" },
+        { "command": "_copilotVaultSync.pushItem#sideBar",        "when": "false" },
+        { "command": "_copilotVaultSync.openItem#sideBar",        "when": "false" },
+        { "command": "_copilotVaultSync.deleteLocalItem#sideBar", "when": "false" },
+        { "command": "_copilotVaultSync.previewItem#sideBar",     "when": "false" }
       ]
     }
   },
@@ -268,10 +233,10 @@
     "package": "vsce package"
   },
   "devDependencies": {
-    "@types/node": "^20.0.0",
-    "@types/vscode": "^1.85.0",
+    "@types/node": "25.5.0",
+    "@types/vscode": "^1.110.0",
     "@vscode/test-electron": "^2.3.0",
-    "typescript": "^5.3.0",
+    "typescript": "^5.9.3",
     "@vscode/vsce": "^3.7.1"
   },
   "dependencies": {

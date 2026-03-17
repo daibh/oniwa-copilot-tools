@@ -3,11 +3,11 @@ import { CopilotItemType, LocalSkill, SyncStatus } from '../models';
 import type { LocalSkillsService } from '../services/localSkills';
 
 const SYNC_STATUS_COLOR: Record<SyncStatus, string> = {
-  upToDate: 'testing.iconPassed',
-  modified: 'gitDecoration.modifiedResourceForeground',
+  upToDate:  'testing.iconPassed',
+  modified:  'gitDecoration.modifiedResourceForeground',
   localOnly: 'gitDecoration.addedResourceForeground',
-  remoteOnly: 'list.warningForeground',
-  unknown: 'list.deemphasizedForeground',
+  remoteOnly:'list.warningForeground',
+  unknown:   'list.deemphasizedForeground',
 };
 
 const TYPE_LABELS: Record<CopilotItemType, string> = {
@@ -24,10 +24,31 @@ const TYPE_ICONS: Record<CopilotItemType, string> = {
   skill:       'library',
 };
 
-/** Root-level group node for a single item type (agents / hooks / …). */
+const TYPES: CopilotItemType[] = ['agent', 'hook', 'instruction', 'skill'];
+
+// ─── Tree nodes ───────────────────────────────────────────────────────────────
+
+/** Root-level node representing a scope: Workspace or User Profile. */
+export class ScopeGroupItem extends vscode.TreeItem {
+  constructor(
+    public readonly scope: 'local' | 'global',
+    description: string
+  ) {
+    super(
+      scope === 'local' ? 'Current Workspace' : 'User Profile',
+      vscode.TreeItemCollapsibleState.Expanded
+    );
+    this.description = description;
+    this.contextValue = `scopeGroup_${scope}`;
+    this.iconPath = new vscode.ThemeIcon(scope === 'local' ? 'folder' : 'home');
+  }
+}
+
+/** Second-level node: item type group within a scope (Agents / Hooks / …). */
 export class LocalTypeGroupItem extends vscode.TreeItem {
   constructor(
     public readonly itemType: CopilotItemType,
+    public readonly scope: 'local' | 'global',
     public readonly items: LocalSkill[]
   ) {
     super(TYPE_LABELS[itemType], vscode.TreeItemCollapsibleState.Expanded);
@@ -37,6 +58,7 @@ export class LocalTypeGroupItem extends vscode.TreeItem {
   }
 }
 
+/** Leaf node: a single local item. */
 export class LocalSkillItem extends vscode.TreeItem {
   constructor(public readonly skill: LocalSkill) {
     super(skill.name, vscode.TreeItemCollapsibleState.None);
@@ -44,27 +66,24 @@ export class LocalSkillItem extends vscode.TreeItem {
     this.description = skill.description;
     this.resourceUri = vscode.Uri.file(skill.mainFilePath);
     this.contextValue = `localItem_${skill.type}_${skill.syncStatus}`;
-    // Use the same type icon as the GitLab panel; tint it with the sync-status colour
     this.iconPath = new vscode.ThemeIcon(
       TYPE_ICONS[skill.type],
       new vscode.ThemeColor(SYNC_STATUS_COLOR[skill.syncStatus])
     );
     this.command = {
-      command: '_skillsSync.openItem#sideBar',
+      command: '_copilotVaultSync.openItem#sideBar',
       title: 'Open',
       arguments: [this],
     };
   }
 }
 
-type LocalTreeNode = LocalTypeGroupItem | LocalSkillItem;
+export type LocalTreeNode = ScopeGroupItem | LocalTypeGroupItem | LocalSkillItem;
 
 export class LocalSkillsProvider
   implements vscode.TreeDataProvider<LocalTreeNode>
 {
-  private _onDidChangeTreeData = new vscode.EventEmitter<
-    LocalTreeNode | undefined | void
-  >();
+  private _onDidChangeTreeData = new vscode.EventEmitter<LocalTreeNode | undefined | void>();
   readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
 
   constructor(private readonly _localSkills: LocalSkillsService) {}
@@ -78,25 +97,39 @@ export class LocalSkillsProvider
   }
 
   async getChildren(element?: LocalTreeNode): Promise<LocalTreeNode[]> {
+    // ── Leaf: no children
     if (element instanceof LocalSkillItem) {
       return [];
     }
 
+    // ── Type group: return its cached items
     if (element instanceof LocalTypeGroupItem) {
       return element.items.map((s) => new LocalSkillItem(s));
     }
 
-    // Root — show one group per type in alphabetical order (agents/hooks/instructions/skills)
-    if (!vscode.workspace.workspaceFolders?.length) {
-      return [];
+    // ── Scope group: return type sub-groups for that scope
+    if (element instanceof ScopeGroupItem) {
+      const typeGroups = await Promise.all(
+        TYPES.map(async (type) => {
+          const items = await this._localSkills.listItemsByTypeForScope(type, element.scope);
+          return new LocalTypeGroupItem(type, element.scope, items);
+        })
+      );
+      // Hide type groups that have 0 items (keep the panel tidy)
+      return typeGroups.filter((g) => g.items.length > 0);
     }
 
-    const types: CopilotItemType[] = ['agent', 'hook', 'instruction', 'skill'];
-    const groups: LocalTypeGroupItem[] = [];
-    for (const type of types) {
-      const items = await this._localSkills.listItemsByType(type);
-      groups.push(new LocalTypeGroupItem(type, items));
-    }
-    return groups;
+    // ── Root: one scope group per scope
+    const wsRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const cfg = vscode.workspace.getConfiguration('copilotVaultSync');
+    const localBase = cfg.get<string>('local.basePath', '.github').trim() || '.github';
+
+    const localDesc  = wsRoot ? localBase : '(no workspace open)';
+    const globalDesc = this._localSkills.getGlobalBasePath().replace(/\\/g, '/');
+
+    return [
+      new ScopeGroupItem('local',  localDesc),
+      new ScopeGroupItem('global', globalDesc),
+    ];
   }
 }

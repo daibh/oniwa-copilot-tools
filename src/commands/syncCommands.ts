@@ -1,7 +1,10 @@
 import * as vscode from 'vscode';
+import * as os from 'os';
+import * as path from 'path';
+import * as fs from 'fs/promises';
 import { GitLabSkillItem } from '../providers/gitlabSkillsProvider';
 import { LocalSkillItem } from '../providers/localSkillsProvider';
-import type { CopilotItemType, ISyncBackend } from '../models';
+import type { CopilotItemType, GitLabSkill, ISyncBackend, ItemCommit } from '../models';
 import type { LocalSkillsService } from '../services/localSkills';
 import type { GitLabSkillsProvider } from '../providers/gitlabSkillsProvider';
 import type { LocalSkillsProvider } from '../providers/localSkillsProvider';
@@ -27,6 +30,76 @@ const MAIN_MD_FILE: Record<CopilotItemType, string> = {
   instruction: '',          // flat file — repoPath is the file
 };
 
+/**
+ * Ask the user to pick a sync scope: Local (workspace) or Global (user profile).
+ * Returns the scope string, or undefined if cancelled.
+ */
+async function pickScope(
+  itemName: string,
+  localSkills: LocalSkillsService
+): Promise<'local' | 'global' | undefined> {
+  const cfg = vscode.workspace.getConfiguration('copilotVaultSync');
+  const localBase = cfg.get<string>('local.basePath', '.github').trim() || '.github';
+  const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const localDesc = workspaceRoot
+    ? path.join(workspaceRoot, localBase).replace(/\\/g, '/')
+    : localBase;
+  const globalDesc = localSkills.getGlobalBasePath().replace(/\\/g, '/');
+
+  interface ScopeChoice extends vscode.QuickPickItem { scope: 'local' | 'global' }
+  const choices: ScopeChoice[] = [
+    { label: l10n('remote.fetch.scopeLocal'),  description: localDesc,  scope: 'local' },
+    { label: l10n('remote.fetch.scopeGlobal'), description: globalDesc, scope: 'global' },
+  ];
+
+  const picked = await vscode.window.showQuickPick<ScopeChoice>(choices, {
+    title: l10n('remote.fetch.chooseScope', itemName),
+    ignoreFocusOut: true,
+  });
+  return picked?.scope;
+}
+
+/**
+ * Ask the user to pick a version to fetch.
+ * Returns null for Latest (HEAD), a SHA string for a specific commit, or undefined if cancelled.
+ */
+async function pickVersion(
+  api: ISyncBackend,
+  skill: GitLabSkill
+): Promise<string | null | undefined> {
+  let commits: ItemCommit[];
+  try {
+    commits = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: `Loading versions for '${skill.name}'\u2026`, cancellable: false },
+      () => api.getItemCommits(skill.repoPath, 30)
+    );
+  } catch (err) {
+    vscode.window.showErrorMessage(l10n('remote.version.failed', skill.name, String(err)));
+    return undefined;
+  }
+
+  interface VersionChoice extends vscode.QuickPickItem { sha: string | null }
+  const choices: VersionChoice[] = [
+    { label: l10n('remote.version.pickLatest'), description: 'HEAD', sha: null },
+    ...commits.map((c) => ({
+      label: c.message,
+      description: `${c.sha.substring(0, 8)} \u00b7 ${c.date}`,
+      detail: c.author,
+      sha: c.sha,
+    })),
+  ];
+
+  const picked = await vscode.window.showQuickPick<VersionChoice>(choices, {
+    title: l10n('remote.version.selectTitle', skill.name),
+    placeHolder: 'Select a version — or Latest for the most recent',
+    matchOnDescription: true,
+    matchOnDetail: true,
+    ignoreFocusOut: true,
+  });
+  // undefined = cancelled; null = Latest; string = specific SHA
+  return picked === undefined ? undefined : picked.sha;
+}
+
 export function registerSyncCommands(
   context: vscode.ExtensionContext,
   api: ISyncBackend,
@@ -35,38 +108,52 @@ export function registerSyncCommands(
   localProvider: LocalSkillsProvider
 ): void {
   // ------------------------------------------------------------------
-  // Fetch skill from GitLab → local workspace
+  // Fetch item from GitLab → scope (Local/Global) + version picker
   // ------------------------------------------------------------------
   context.subscriptions.push(
     vscode.commands.registerCommand(
-      '_skillsSync.fetchItem#sideBar',
+      '_copilotVaultSync.fetchItem#sideBar',
       async (item: GitLabSkillItem) => {
         const skill = item.skill;
+
+        // Step 1: Pick scope — Local workspace or Global user profile
+        const scope = await pickScope(skill.name, localSkills);
+        if (!scope) { return; }
+
+        // Step 2: Pick version — Latest (HEAD) or a specific commit
+        const ref = await pickVersion(api, skill);
+        if (ref === undefined) { return; } // cancelled
+
+        // Step 3: Resolve target directory for the chosen scope + type
+        const targetDir = localSkills.typeDirPathForScope(skill.type, scope);
+        if (!targetDir) {
+          vscode.window.showErrorMessage(l10n('config.noWorkspace'));
+          return;
+        }
+
+        // Step 4: Fetch and write
+        const refLabel = ref ? ` @ ${ref.substring(0, 8)}` : '';
         await vscode.window.withProgress(
           {
             location: vscode.ProgressLocation.Notification,
-            title: `Fetching ${ITEM_TYPE_LABEL[skill.type]} '${skill.name}'…`,
+            title: `Fetching ${ITEM_TYPE_LABEL[skill.type]} '${skill.name}'${refLabel}…`,
             cancellable: false,
           },
           async () => {
             try {
-              const { files, failed } = await api.getItemFiles(skill);
-              await localSkills.writeItemFiles(skill.type, skill.name, files);
+              const { files, failed } = await api.getItemFiles(skill, ref ?? undefined);
+              await localSkills.writeItemFiles(skill.type, skill.name, files, targetDir);
               if (failed.length > 0) {
                 vscode.window.showWarningMessage(
                   l10n('remote.fetch.partial', skill.name, files.length, failed.length) +
                   `\n${failed.join('\n')}`
                 );
               } else {
-                vscode.window.showInformationMessage(
-                  l10n('remote.fetch.success', skill.name)
-                );
+                vscode.window.showInformationMessage(l10n('remote.fetch.success', skill.name));
               }
               localProvider.refresh();
             } catch (err) {
-              vscode.window.showErrorMessage(
-                l10n('remote.fetch.failed', skill.name, String(err))
-              );
+              vscode.window.showErrorMessage(l10n('remote.fetch.failed', skill.name, String(err)));
             }
           }
         );
@@ -79,25 +166,25 @@ export function registerSyncCommands(
   // ------------------------------------------------------------------
   context.subscriptions.push(
     vscode.commands.registerCommand(
-      '_skillsSync.pushItem#sideBar',
+      '_copilotVaultSync.pushItem#sideBar',
       async (item: LocalSkillItem) => {
         const skill = item.skill;
 
-        const cfg = vscode.workspace.getConfiguration('skillsSync');
-        const commonProjectId = cfg.get<string>('gitlab.commonProjectId', '');
-        if (!commonProjectId) {
+        const cfg = vscode.workspace.getConfiguration('copilotVaultSync');
+        const repoEndpoint = cfg.get<string>('gitlab.repositoryEndpoint', '');
+        if (!repoEndpoint) {
           vscode.window
             .showErrorMessage(l10n('config.endpointMissing'), l10n('config.openSettings'))
             .then((sel) => {
               if (sel) {
-                vscode.commands.executeCommand('skillsSync.configure');
+                vscode.commands.executeCommand('copilotVaultSync.configure');
               }
             });
           return;
         }
 
         const confirm = await vscode.window.showWarningMessage(
-          l10n('remote.push.confirm', skill.name, commonProjectId),
+          l10n('remote.push.confirm', skill.name, repoEndpoint),
           { modal: true },
           l10n('remote.push.confirmButton')
         );
@@ -117,7 +204,6 @@ export function registerSyncCommands(
               const basePath = localSkills.getTypeBasePath(skill.type);
 
               const { mrUrl } = await api.pushItemAsMR(
-                commonProjectId,
                 skill.name,
                 files,
                 basePath
@@ -142,7 +228,7 @@ export function registerSyncCommands(
                   )
                   .then((sel) => {
                     if (sel) {
-                      vscode.commands.executeCommand('skillsSync.signOut');
+                      vscode.commands.executeCommand('copilotVaultSync.signOut');
                     }
                   });
               } else {
@@ -162,7 +248,7 @@ export function registerSyncCommands(
   // ------------------------------------------------------------------
   context.subscriptions.push(
     vscode.commands.registerCommand(
-      '_skillsSync.openItem#sideBar',
+      '_copilotVaultSync.openItem#sideBar',
       async (item: LocalSkillItem) => {
         const uri = vscode.Uri.file(item.skill.mainFilePath);
         if (item.skill.mainFilePath.toLowerCase().endsWith('.md')) {
@@ -179,7 +265,7 @@ export function registerSyncCommands(
   // ------------------------------------------------------------------
   context.subscriptions.push(
     vscode.commands.registerCommand(
-      '_skillsSync.deleteLocalItem#sideBar',
+      '_copilotVaultSync.deleteLocalItem#sideBar',
       async (item: LocalSkillItem) => {
         const confirm = await vscode.window.showWarningMessage(
           l10n('local.delete.confirm', item.skill.name),
@@ -196,7 +282,7 @@ export function registerSyncCommands(
           );
           localProvider.refresh();
         } catch (err) {
-          vscode.window.showErrorMessage(`Failed to delete item: ${err}`);
+          vscode.window.showErrorMessage(l10n('local.delete.failed', item.skill.name, String(err)));
         }
       }
     )
@@ -207,7 +293,7 @@ export function registerSyncCommands(
   // ------------------------------------------------------------------
   context.subscriptions.push(
     vscode.commands.registerCommand(
-      '_skillsSync.previewItem#sideBar',
+      '_copilotVaultSync.previewItem#sideBar',
       async (item: GitLabSkillItem) => {
         await vscode.window.withProgress(
           {
@@ -224,12 +310,75 @@ export function registerSyncCommands(
                 ? `${item.skill.repoPath}/${mainFile}`
                 : item.skill.repoPath;
               const { content } = await api.getFileContent(
-                item.skill.projectId,
                 filePath
               );
-              SkillPreviewPanel.show(context, item.skill.name, content);
+              await SkillPreviewPanel.show(context, item.skill.name, content);
             } catch (err) {
-              vscode.window.showErrorMessage(`Failed to load preview: ${err}`);
+              vscode.window.showErrorMessage(l10n('remote.preview.failed', item.skill.name, String(err)));
+            }
+          }
+        );
+      }
+    )
+  );
+
+  // ------------------------------------------------------------------
+  // Compare local item with its remote counterpart (diff editor)
+  // ------------------------------------------------------------------
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'copilotVaultSync.compareDiff',
+      async (item?: LocalSkillItem) => {
+        if (!item) {
+          vscode.window.showInformationMessage(l10n('remote.compare.selectFirst'));
+          return;
+        }
+
+        const skill = item.skill;
+        const cfg = vscode.workspace.getConfiguration('copilotVaultSync');
+        const repoEndpoint = cfg.get<string>('gitlab.repositoryEndpoint', '');
+        if (!repoEndpoint) {
+          vscode.window
+            .showErrorMessage(l10n('config.endpointMissing'), l10n('config.openSettings'))
+            .then((sel) => {
+              if (sel) { vscode.commands.executeCommand('copilotVaultSync.configure'); }
+            });
+          return;
+        }
+
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: `Comparing '${skill.name}'…`,
+            cancellable: false,
+          },
+          async () => {
+            try {
+              const mainFile = MAIN_MD_FILE[skill.type];
+              const basePath = localSkills.getTypeBasePath(skill.type);
+              // Dir items:  <basePath>/<name>/SKILL.md
+              // Flat items: <basePath>/<filename>
+              const remoteFilePath = mainFile
+                ? `${basePath}/${skill.name}/${mainFile}`
+                : `${basePath}/${path.basename(skill.mainFilePath)}`;
+
+              const { content } = await api.getFileContent(remoteFilePath);
+
+              // Write remote content to a temp file so vscode.diff can read it
+              const tmpFileName = `skillsync-remote-${skill.name}-${mainFile || path.basename(skill.mainFilePath)}`;
+              const tmpFile = path.join(os.tmpdir(), tmpFileName);
+              await fs.writeFile(tmpFile, content, 'utf-8');
+
+              await vscode.commands.executeCommand(
+                'vscode.diff',
+                vscode.Uri.file(tmpFile),
+                vscode.Uri.file(skill.mainFilePath),
+                `${skill.name}: Remote ↔ Local`
+              );
+            } catch (err) {
+              vscode.window.showErrorMessage(
+                l10n('remote.compare.failed', skill.name, String(err))
+              );
             }
           }
         );
@@ -241,7 +390,7 @@ export function registerSyncCommands(
   // Refresh both views
   // ------------------------------------------------------------------
   context.subscriptions.push(
-    vscode.commands.registerCommand('skillsSync.refresh', () => {
+    vscode.commands.registerCommand('copilotVaultSync.refresh', () => {
       gitlabProvider.refresh();
       localProvider.refresh();
     })
