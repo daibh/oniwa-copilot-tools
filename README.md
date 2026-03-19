@@ -30,15 +30,16 @@ Synchronize GitHub Copilot **skills**, **hooks**, **agents**, and **instructions
 
 ### Item Types & File Conventions
 
-| Type | Remote/local path | Main file |
-|---|---|---|
-| **Skill** | `.github/skills/<name>/` | `SKILL.md` |
-| **Hook** | `.github/hooks/<name>/` | `README.md` |
-| **Agent** | `.github/agents/` | `<name>.agent.md` (flat file) |
-| **Instruction** | `.github/instructions/` | `<name>.instructions.md` (flat file) |
+| Type | Local path | Remote repo path | Main file |
+|---|---|---|---|
+| **Skill** | `.github/skills/<name>/` | `skills/<name>/` | `SKILL.md` |
+| **Hook** | `.github/hooks/<name>/` | `hooks/<name>/` | `README.md` |
+| **Agent** | `.github/agents/` | `agents/` | `<name>.agent.md` (flat file) |
+| **Instruction** | `.github/instructions/` | `instructions/` | `<name>.instructions.md` (flat file) |
 
-Skills and Hooks are **directory-based** (may include additional support files alongside the main `.md`).  
-Agents and Instructions are **single flat files**.
+Local items live under `.github/` (or your configured `copilotVaultSync.local.basePath`).  
+Remote items in the GitLab repository are stored **flat at the repo root** — no `.github/` prefix.  
+Skills and Hooks are **directory-based**; Agents and Instructions are **single flat files**.
 
 Main files use YAML front-matter for the description shown in the UI:
 

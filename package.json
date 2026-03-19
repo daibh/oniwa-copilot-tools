@@ -2,7 +2,7 @@
   "name": "oniwa-copilot-tools",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "publisher": "oNiwa",
   "icon": "resources/icons/extension-icon.png",
   "repository": {

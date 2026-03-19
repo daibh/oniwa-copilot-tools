@@ -98,17 +98,13 @@ export class GitSyncService implements ISyncBackend {
     return this._cfg.get<string>('gitlab.skillsBranch', 'main');
   }
 
-  private get _basePath(): string {
-    return this._cfg.get<string>('local.basePath', '').trim() || '.github';
-  }
-
-  /** Remote repository path for a given item type (e.g. '.github/skills'). */
-  private _typeBasePath(type: CopilotItemType): string {
+  /** Path prefix for a given item type in the remote repository (flat, no .github prefix). */
+  private _remoteTypeBasePath(type: CopilotItemType): string {
     switch (type) {
-      case 'skill':       return `${this._basePath}/skills`;
-      case 'hook':        return `${this._basePath}/hooks`;
-      case 'agent':       return `${this._basePath}/agents`;
-      case 'instruction': return `${this._basePath}/instructions`;
+      case 'skill':       return 'skills';
+      case 'hook':        return 'hooks';
+      case 'agent':       return 'agents';
+      case 'instruction': return 'instructions';
     }
   }
 
@@ -241,7 +237,7 @@ export class GitSyncService implements ISyncBackend {
   async getItemsByType(type: CopilotItemType): Promise<GitLabSkill[]> {
     if (!this._repositoryEndpoint) { return []; }
     const url = this._cloneUrl;
-    const tmpDir = await this._sparseClone(url, [this._typeBasePath(type)]);
+    const tmpDir = await this._sparseClone(url, [this._remoteTypeBasePath(type)]);
     try {
       return await this._listItemsInClone(tmpDir, type);
     } finally {
@@ -254,7 +250,7 @@ export class GitSyncService implements ISyncBackend {
     if (!this._repositoryEndpoint) { return []; }
     const url = this._cloneUrl;
     const types: CopilotItemType[] = ['skill', 'hook', 'agent', 'instruction'];
-    const typePaths = types.map((t) => this._typeBasePath(t));
+    const typePaths = types.map((t) => this._remoteTypeBasePath(t));
     const tmpDir = await this._sparseClone(url, typePaths);
     try {
       const all: GitLabSkill[] = [];
@@ -275,7 +271,7 @@ export class GitSyncService implements ISyncBackend {
     tmpDir: string,
     type: CopilotItemType
   ): Promise<GitLabSkill[]> {
-    const typeBase = this._typeBasePath(type);
+    const typeBase = this._remoteTypeBasePath(type);
     const typeDir = path.join(tmpDir, ...typeBase.split('/'));
     const items: GitLabSkill[] = [];
 
@@ -406,7 +402,7 @@ export class GitSyncService implements ISyncBackend {
   ): Promise<ItemCommit[]> {
     const url = this._cloneUrl;
     // For flat-file items (agent/instruction), repoPath IS the file itself
-    // (e.g. '.github/agents/foo.agent.md'). sparse-checkout cone mode requires
+    // (e.g. 'agents/foo.agent.md'). sparse-checkout cone mode requires
     // directories — use the parent directory for the initial checkout.
     const lastSegment = repoPath.split('/').pop() ?? '';
     const sparsePath = lastSegment.includes('.')

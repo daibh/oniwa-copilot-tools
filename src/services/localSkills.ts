@@ -84,11 +84,12 @@ export class LocalSkillsService {
   }
 
   /**
-   * Workspace-relative path used as the `basePath` argument when pushing items
-   * to GitLab (the remote repo mirrors this structure).
+   * Remote repository base path for a given item type (e.g. 'skills', 'agents').
+   * Used as the `basePath` argument when pushing items to GitLab — the remote
+   * repo stores items flat at the root, not under .github/.
    */
   getTypeBasePath(type: CopilotItemType): string {
-    return this._typeDirRel(type);
+    return typeDirName(type);
   }
 
   /** Backward-compatible accessor (skills only). */
